@@ -6,7 +6,12 @@ dynamic-pruning algorithms (MaxScore, document-at-a-time and term-at-a-time). It
 on two public [BEIR](https://github.com/beir-cellar/beir) benchmarks.
 
 This is the "lexical" half of modern retrieval. Vector search finds text by meaning; BM25 finds
-it by the exact words, and hybrid RAG systems usually run both.
+it by the exact words, and hybrid RAG systems usually run both. So this repo also fuses the
+engine's results with a sentence-embedding model (see [Hybrid search](#hybrid-search)), which
+lifts SciFact nDCG@10 from 0.692 to **0.736**.
+
+**[Try the live demo](https://dinithigunawardena.vercel.app/search)**: this engine's Python
+code running in your browser (Pyodide), side by side with semantic and hybrid search.
 
 ```text
 $ python -m lexsearch search data/scifact.idx '"gene expression" cancer -mouse' -k 5
@@ -72,6 +77,33 @@ postings lists of common words only for the survivors.
 
 Reloading the saved index gives bit-identical scores.
 
+### Hybrid search
+
+BM25 misses documents that use different words for the same idea; embeddings miss exact
+terms, numbers and rare names. Fusing the two ranked lists fixes much of both. The dense half
+uses [bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) (33M parameters,
+exact cosine search) and is computed by [`scripts/dense_runs.py`](scripts/dense_runs.py) in
+GitHub Actions, since it needs PyTorch. The fusion code in
+[`lexsearch/fusion.py`](lexsearch/fusion.py) is standard-library only.
+
+SciFact, 300 test queries (from `python -m lexsearch hybrid data/scifact`, saved in
+[`results-hybrid-scifact.json`](results-hybrid-scifact.json)):
+
+| Method | nDCG@10 | Recall@100 | MRR@10 |
+|---|---:|---:|---:|
+| BM25 (this engine) | 0.692 | 0.931 | 0.653 |
+| Dense (bge-small-en-v1.5) | 0.713 | 0.942 | 0.682 |
+| Hybrid: reciprocal rank fusion (k = 60) | 0.726 | 0.968 | 0.691 |
+| **Hybrid: linear, alpha = 0.60** | **0.736** | **0.972** | **0.700** |
+
+- **Reciprocal rank fusion** uses only ranks, so it needs no tuning and no score
+  normalisation. It already beats both retrievers on every metric.
+- **Linear fusion** min-max normalises each list's scores and mixes them as
+  `alpha * dense + (1 - alpha) * bm25`. Alpha was tuned on the 809 *training* queries and then
+  applied unchanged to the test queries, so the test score is not fitted to the test set.
+- Hybrid recall@100 (0.972) is higher than either retriever alone: the two find different
+  relevant documents, which matters most when the results feed a reranker or an LLM.
+
 ## How it works
 
 ```
@@ -118,6 +150,9 @@ python -m lexsearch index data/scifact data/scifact.idx      # build + save
 python -m lexsearch search data/scifact.idx "vitamin D deficiency"
 python -m lexsearch search data/scifact.idx '"gene expression" cancer -mouse' -k 5
 python -m lexsearch eval data/scifact                         # quality + latency report
+
+# hybrid: needs the dense run files in runs/ (committed by the GitHub Actions job)
+python -m lexsearch hybrid data/scifact --tune-split train --report results-hybrid-scifact.json
 ```
 
 Use it from Python:
@@ -140,18 +175,20 @@ for hit in Searcher(index).search('"gene expression" cancer'):
 python -m unittest discover -s tests -t . -v
 ```
 
-19 tests, covering:
+22 tests, covering:
 - the stemmer against Porter's reference words
 - compression round trips
 - a BM25 score checked by hand against the formula
 - phrase and exclusion queries
 - save / load round trips
 - a randomised check that both MaxScore variants match exhaustive search on 20 random corpora
+- reciprocal rank fusion and linear fusion, checked by hand
 
 ## Possible next steps
 
 - **Block-Max WAND.** Store a bound per block of postings, not one per term, for tighter pruning.
-- **Hybrid search.** Fuse these BM25 results with a vector index using reciprocal rank fusion.
+- **Approximate vector search.** Replace exact cosine search with an HNSW graph for large corpora.
+- **Reranking.** Rescore the hybrid top 100 with a cross-encoder.
 - **Field weighting.** Score title matches separately (BM25F).
 - **SIMD-friendly compression.** Try PForDelta, and port the hot loops to NumPy or Rust.
 
