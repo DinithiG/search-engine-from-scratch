@@ -10,6 +10,12 @@ it by the exact words, and hybrid RAG systems usually run both.
 
 ```text
 $ python -m lexsearch search data/scifact.idx '"gene expression" cancer -mouse' -k 5
+5 results in 5.99 ms (index loaded in 261 ms)
+  1. 23830488       8.817
+  2. 17021845       8.619
+  3. 31591262       8.163
+  4. 6790197        8.090
+  5. 9239963        8.083
 ```
 
 ## Results
