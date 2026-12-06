@@ -1,0 +1,154 @@
+# Keyword Search Engine, from scratch
+
+A BM25 search engine written in pure Python with **no dependencies**: tokeniser, Porter stemmer,
+positional inverted index, compressed on-disk format, phrase and exclusion queries, and two
+dynamic-pruning algorithms (MaxScore, document-at-a-time and term-at-a-time). It is evaluated
+on two public [BEIR](https://github.com/beir-cellar/beir) benchmarks.
+
+This is the "lexical" half of modern retrieval. Vector search finds text by meaning; BM25 finds
+it by the exact words, and hybrid RAG systems usually run both.
+
+```text
+$ python -m lexsearch search data/scifact.idx '"gene expression" cancer -mouse' -k 5
+```
+
+## Results
+
+All numbers come from `python -m lexsearch eval` and are saved in
+[`results-scifact.json`](results-scifact.json) and [`results-fiqa.json`](results-fiqa.json)
+(Python 3.12, one thread, Apple Silicon laptop).
+
+### Ranking quality
+
+| Dataset | Docs | Test queries | nDCG@10 | Recall@100 | MRR@10 | BEIR BM25 baseline (nDCG@10) |
+|---|---:|---:|---:|---:|---:|---:|
+| SciFact (scientific claims) | 5,183 | 300 | **0.692** | 0.931 | 0.653 | 0.665 |
+| FiQA (financial Q&A) | 57,638 | 648 | **0.253** | 0.560 | 0.311 | 0.236 |
+
+The baseline is Elasticsearch BM25 as reported in the BEIR paper (Thakur et al., 2021).
+This engine scores slightly higher on both datasets.
+
+What each analysis step is worth (nDCG@10):
+
+| Configuration | SciFact | FiQA |
+|---|---:|---:|
+| Stemming + stop words (default) | **0.692** | **0.253** |
+| Without the Porter stemmer | 0.666 | 0.230 |
+| Without stop-word removal | 0.689 | 0.247 |
+
+### Query speed (mean latency per query, top 10)
+
+| Strategy | SciFact | FiQA | Docs scored per query (FiQA) | Same results as exhaustive |
+|---|---:|---:|---:|---|
+| Exhaustive (score every match) | 1.35 ms | 10.13 ms | 18,433 | (reference) |
+| MaxScore, document-at-a-time | 1.41 ms | 7.44 ms | 5,167 | ✓ all 648 queries |
+| **MaxScore, term-at-a-time** | **0.56 ms** | **3.82 ms** | 6,111 | ✓ all 648 queries |
+
+Term-at-a-time MaxScore is **2.4x faster on SciFact and 2.65x faster on FiQA** while returning
+exactly the same top 10. At top 100 it is 1.14x and 1.78x faster.
+
+**Why the classic version barely helps here.** Document-at-a-time MaxScore scores 3.6x fewer
+documents than exhaustive search, yet on SciFact it is no faster. Comparing documents scored
+with time spent showed the cost had moved, not gone: for every candidate document it loops over all query terms in
+interpreted Python, which costs more than the tight `zip` loop the exhaustive scorer runs
+over postings. The term-at-a-time version applies the same upper bounds but keeps the fast
+inner loops: it processes the rarest words first, stops admitting new documents once no
+unseen document can reach the top k, prunes hopeless candidates, and binary-searches the long
+postings lists of common words only for the survivors.
+
+### Index size
+
+| | SciFact | FiQA |
+|---|---:|---:|
+| Postings + positions as 4-byte integers | 6.93 MB | 41.71 MB |
+| With gap encoding + variable-byte compression | 2.01 MB | 12.03 MB |
+| **Compression** | **3.45x** | **3.47x** |
+
+Reloading the saved index gives bit-identical scores.
+
+## How it works
+
+```
+text ──► Analyzer ──► InvertedIndex ──► save() ──► .idx file
+         normalise     postings per term          VByte + gaps
+         tokenise      doc ids, tfs, positions
+         stop words    BM25 stats + upper bounds
+         Porter stem
+                                   query ──► parse ──► phrase / exclusion filter ──► top-k (MaxScore) ──► hits
+```
+
+| File | What it does |
+|---|---|
+| [`tokenizer.py`](lexsearch/tokenizer.py) | Unicode folding, tokenising, stop words, and the Porter (1980) stemmer implemented from the paper |
+| [`index.py`](lexsearch/index.py) | Positional inverted index, BM25 statistics, per-term score upper bounds, binary save / load |
+| [`compression.py`](lexsearch/compression.py) | Delta (gap) encoding and variable-byte integer compression |
+| [`search.py`](lexsearch/search.py) | Query parser, phrase matching, exclusions, and the three top-k strategies |
+| [`evaluate.py`](lexsearch/evaluate.py) | BEIR loader, nDCG@10 / Recall@100 / MRR@10, latency benchmark and exactness checks |
+
+**BM25.** Each query term adds `idf · tf·(k1+1) / (tf + k1·(1 − b + b·dl/avgdl))`, with
+k1 = 1.2, b = 0.75 and Lucene's always-positive idf `ln(1 + (N − df + 0.5)/(df + 0.5))`.
+
+**Upper bounds.** At index time each term records the highest score it gives any document.
+MaxScore uses these bounds to prove that a document can't enter the top k without scoring it.
+The bounds carry a 10⁻⁹ safety margin so floating-point rounding can never make one too low.
+
+**Phrases.** Positions count every token, stop words included, so `"expression of the gene"`
+only matches those words at exactly those gaps.
+
+**Exactness.** Summing the same term scores in a different order can change the last bits of a
+float, which can swap two documents with equal scores. The benchmark therefore treats scores
+within 10⁻⁹ as ties, and still flags any real difference.
+
+## Run it
+
+Requires Python 3.10+. Nothing to install.
+
+```bash
+# get a BEIR dataset
+mkdir -p data && cd data
+curl -LO https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip && unzip scifact.zip && cd ..
+
+python -m lexsearch index data/scifact data/scifact.idx      # build + save
+python -m lexsearch search data/scifact.idx "vitamin D deficiency"
+python -m lexsearch search data/scifact.idx '"gene expression" cancer -mouse' -k 5
+python -m lexsearch eval data/scifact                         # quality + latency report
+```
+
+Use it from Python:
+
+```python
+from lexsearch import InvertedIndex, Searcher
+
+index = InvertedIndex()
+index.add("a", "Gene expression in lung cancer cells")
+index.add("b", "Cancer gene therapy changes protein expression")
+index.finalize()
+
+for hit in Searcher(index).search('"gene expression" cancer'):
+    print(hit.doc_id, round(hit.score, 3))
+```
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -t . -v
+```
+
+19 tests, covering:
+- the stemmer against Porter's reference words
+- compression round trips
+- a BM25 score checked by hand against the formula
+- phrase and exclusion queries
+- save / load round trips
+- a randomised check that both MaxScore variants match exhaustive search on 20 random corpora
+
+## Possible next steps
+
+- **Block-Max WAND.** Store a bound per block of postings, not one per term, for tighter pruning.
+- **Hybrid search.** Fuse these BM25 results with a vector index using reciprocal rank fusion.
+- **Field weighting.** Score title matches separately (BM25F).
+- **SIMD-friendly compression.** Try PForDelta, and port the hot loops to NumPy or Rust.
+
+## License
+
+MIT

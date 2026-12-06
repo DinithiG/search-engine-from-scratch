@@ -1,0 +1,89 @@
+{
+  "dataset": "scifact",
+  "split": "test",
+  "queries": 300,
+  "quality": {
+    "stemming + stop words": {
+      "ndcg@10": 0.6920565027381563,
+      "recall@100": 0.9308888888888889,
+      "mrr@10": 0.652978835978836,
+      "build_s": 2.0611849170018104
+    },
+    "no stemming": {
+      "ndcg@10": 0.6655806717115543,
+      "recall@100": 0.8892222222222222,
+      "mrr@10": 0.6325396825396825,
+      "build_s": 1.8963411250006175
+    },
+    "no stop-word removal": {
+      "ndcg@10": 0.6885598855279942,
+      "recall@100": 0.9313333333333333,
+      "mrr@10": 0.651973544973545,
+      "build_s": 2.417064459004905
+    }
+  },
+  "index": {
+    "docs": 5183,
+    "terms": 26150,
+    "postings": 470258,
+    "positions": 787173,
+    "raw_bytes": 6931488,
+    "compressed_bytes": 2010727,
+    "file_bytes": 3274583,
+    "load_ms": 281.30258299643174,
+    "reloaded_ndcg_matches": true
+  },
+  "latency_k10": {
+    "queries": 300,
+    "k": 10,
+    "exhaustive": {
+      "mean_ms": 1.3476773499132833,
+      "median_ms": 1.2978539998584893,
+      "p95_ms": 2.576999999291729,
+      "mean_docs_scored": 2516.16
+    },
+    "maxscore": {
+      "mean_ms": 1.4097114500085202,
+      "median_ms": 1.0725000029196963,
+      "p95_ms": 3.8584999929298647,
+      "mean_docs_scored": 801.98,
+      "mismatched_queries": 0,
+      "speedup_mean": 0.9559951789461155
+    },
+    "taat-maxscore": {
+      "mean_ms": 0.562717573241874,
+      "median_ms": 0.4591040014929604,
+      "p95_ms": 1.3229579999460839,
+      "mean_docs_scored": 801.8533333333334,
+      "mismatched_queries": 0,
+      "speedup_mean": 2.39494448724815
+    }
+  },
+  "latency_k100": {
+    "queries": 300,
+    "k": 100,
+    "exhaustive": {
+      "mean_ms": 1.5056947866105475,
+      "median_ms": 1.478562000556849,
+      "p95_ms": 2.6742910049506463,
+      "mean_docs_scored": 2516.16
+    },
+    "maxscore": {
+      "mean_ms": 2.8940389600999574,
+      "median_ms": 2.461687497998355,
+      "p95_ms": 6.002249996527098,
+      "mean_docs_scored": 1422.5833333333333,
+      "mismatched_queries": 0,
+      "speedup_mean": 0.5202745392752218
+    },
+    "taat-maxscore": {
+      "mean_ms": 1.3251153832485822,
+      "median_ms": 1.1543959990376607,
+      "p95_ms": 2.756667003268376,
+      "mean_docs_scored": 1304.3233333333333,
+      "mismatched_queries": 0,
+      "speedup_mean": 1.1362744751474143
+    }
+  },
+  "python": "3.12.4"
+}
