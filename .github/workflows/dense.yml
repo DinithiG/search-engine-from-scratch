@@ -1,7 +1,8 @@
 name: Dense retrieval runs
 
 # Computes the embedding-based half of the hybrid experiments on GitHub's machines
-# (it needs PyTorch) and commits the run files back to the repo.
+# (it needs PyTorch) and commits the run files back to the repo. Each dataset runs in its
+# own job and commits its own results, so a slow dataset never holds up a fast one.
 on:
   workflow_dispatch:
   push:
@@ -16,7 +17,15 @@ permissions:
 jobs:
   dense:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dataset: scifact
+            args: --splits test train --demo-out demo
+          - dataset: fiqa
+            args: --splits test dev
     steps:
       - uses: actions/checkout@v4
 
@@ -29,23 +38,23 @@ jobs:
           pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
           pip install --quiet "sentence-transformers>=3,<6" numpy
 
-      - name: Download BEIR datasets
+      - name: Download ${{ matrix.dataset }}
         run: |
           mkdir -p data && cd data
-          for d in scifact fiqa; do
-            curl -sSL --retry 5 --retry-all-errors -o $d.zip https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$d.zip
-            unzip -q $d.zip
-          done
+          curl -sSL --retry 5 --retry-all-errors -o d.zip https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/${{ matrix.dataset }}.zip
+          unzip -q d.zip
 
       - name: Dense runs
-        run: |
-          python scripts/dense_runs.py data/scifact --splits test train --demo-out demo
-          python scripts/dense_runs.py data/fiqa --splits test dev
+        run: python scripts/dense_runs.py data/${{ matrix.dataset }} ${{ matrix.args }}
 
       - name: Commit results
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add runs demo
-          git commit -m "Add dense retrieval runs from GitHub Actions" || echo "nothing to commit"
-          git push
+          git add runs $( [ -d demo ] && echo demo )
+          git commit -m "Add dense retrieval runs for ${{ matrix.dataset }} from GitHub Actions" || exit 0
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push && exit 0
+            sleep 10
+          done
+          exit 1

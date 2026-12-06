@@ -61,7 +61,8 @@ def main() -> None:
     doc_ids, texts, rows = load_corpus(folder)
 
     t0 = time.perf_counter()
-    docs = model.encode(texts, batch_size=args.batch, normalize_embeddings=True, show_progress_bar=False)
+    # Progress goes to the Actions log; the encoder sorts by length internally to limit padding.
+    docs = model.encode(texts, batch_size=args.batch, normalize_embeddings=True, show_progress_bar=True)
     encode_s = time.perf_counter() - t0
     docs = docs.astype(np.float32)
     print(f"{name}: encoded {len(texts):,} docs in {encode_s:.1f}s", flush=True)
