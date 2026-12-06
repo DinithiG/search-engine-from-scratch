@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from lexsearch import Analyzer, BM25Params, InvertedIndex, Searcher, stem
-from lexsearch import compression
+from lexsearch import compression, fusion
 from lexsearch.evaluate import ndcg_at_k, same_ranking
 
 
@@ -177,6 +177,29 @@ class TestPersistence(unittest.TestCase):
                 a = [(h.doc_id, round(h.score, 12)) for h in Searcher(idx).search(q)]
                 b = [(h.doc_id, round(h.score, 12)) for h in Searcher(loaded).search(q)]
                 self.assertEqual(a, b)
+
+
+class TestFusion(unittest.TestCase):
+    def test_rrf_rewards_agreement(self):
+        a = {"q": [("x", 9.0), ("y", 5.0), ("z", 1.0)]}
+        b = {"q": [("y", 0.9), ("w", 0.8), ("x", 0.1)]}
+        fused = fusion.rrf([a, b])["q"]
+        self.assertEqual([d for d, _ in fused][:2], ["y", "x"])  # both lists return y and x
+        self.assertAlmostEqual(dict(fused)["y"], 1 / 62 + 1 / 61)
+
+    def test_linear_endpoints(self):
+        sparse = {"q": [("a", 10.0), ("b", 4.0), ("c", 1.0)]}
+        dense = {"q": [("c", 0.9), ("b", 0.5), ("a", 0.2)]}
+        self.assertEqual([d for d, _ in fusion.linear(sparse, dense, 0.0)["q"]], ["a", "b", "c"])
+        self.assertEqual([d for d, _ in fusion.linear(sparse, dense, 1.0)["q"]], ["c", "b", "a"])
+
+    def test_tune_alpha_finds_better_weight(self):
+        sparse = {"q": [("bad", 3.0), ("good", 1.0)]}
+        dense = {"q": [("good", 0.9), ("bad", 0.1)]}
+        metric = lambda run: 1.0 if run["q"][0][0] == "good" else 0.0
+        alpha, value = fusion.tune_alpha(sparse, dense, metric, steps=10)
+        self.assertGreater(alpha, 0.5)
+        self.assertEqual(value, 1.0)
 
 
 class TestMetrics(unittest.TestCase):

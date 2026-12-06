@@ -13,7 +13,8 @@ import sys
 import time
 from pathlib import Path
 
-from .evaluate import benchmark, build_index, load_queries, quality
+from . import fusion
+from .evaluate import benchmark, bm25_run, build_index, load_queries, load_run, quality, run_metrics
 from .index import InvertedIndex
 from .search import Searcher
 from .tokenizer import Analyzer
@@ -97,6 +98,39 @@ def cmd_eval(args) -> None:
     print(f"Full report written to {args.report}")
 
 
+def cmd_hybrid(args) -> None:
+    """BM25 vs dense vs fused, on the test split; the linear weight is tuned on another split."""
+    folder = Path(args.dataset)
+    name = folder.name
+    runs_dir = Path(args.runs)
+    index, _ = build_index(folder)
+
+    test_q, test_rels = load_queries(folder, "test")
+    tune_q, tune_rels = load_queries(folder, args.tune_split)
+    sparse_test, sparse_tune = bm25_run(index, test_q), bm25_run(index, tune_q)
+    dense_test = load_run(runs_dir / f"dense-{name}-test.json")
+    dense_tune = load_run(runs_dir / f"dense-{name}-{args.tune_split}.json")
+
+    alpha, tuned_ndcg = fusion.tune_alpha(sparse_tune, dense_tune, lambda r: run_metrics(r, tune_rels)["ndcg@10"])
+    rows = {
+        "BM25 (this engine)": sparse_test,
+        "Dense (bge-small-en-v1.5)": dense_test,
+        "Hybrid: reciprocal rank fusion": fusion.rrf([sparse_test, dense_test]),
+        f"Hybrid: linear, alpha={alpha:.2f}": fusion.linear(sparse_test, dense_test, alpha),
+    }
+    report = {"dataset": name, "test_queries": len(test_q), "tune_split": args.tune_split,
+              "tune_queries": len(tune_q), "alpha": alpha, "alpha_tune_ndcg@10": tuned_ndcg, "results": {}}
+    print(f"{name}: {len(test_q)} test queries; alpha tuned on {len(tune_q)} {args.tune_split} queries -> {alpha:.2f}")
+    for label, run in rows.items():
+        m = run_metrics(run, test_rels)
+        report["results"][label] = m
+        print(f"  {label:<34} nDCG@10 {m['ndcg@10']:.4f}  Recall@100 {m['recall@100']:.4f}  MRR@10 {m['mrr@10']:.4f}")
+    meta = runs_dir / f"dense-{name}-meta.json"
+    if meta.exists():
+        report["dense_meta"] = json.loads(meta.read_text())
+    Path(args.report).write_text(json.dumps(report, indent=2))
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="lexsearch", description="Keyword search engine built from scratch.")
     sub = p.add_subparsers(required=True)
@@ -119,6 +153,13 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--index-out", default="data/eval.idx")
     s.add_argument("--report", default="results.json")
     s.set_defaults(func=cmd_eval)
+
+    s = sub.add_parser("hybrid", help="compare BM25, dense and fused rankings (needs runs/ from the Actions job)")
+    s.add_argument("dataset")
+    s.add_argument("--tune-split", default="train")
+    s.add_argument("--runs", default="runs")
+    s.add_argument("--report", default="results-hybrid.json")
+    s.set_defaults(func=cmd_hybrid)
 
     args = p.parse_args(argv)
     args.func(args)

@@ -140,3 +140,26 @@ def benchmark(index: InvertedIndex, queries: list[str], k: int = 10, repeats: in
         out[strategy]["mismatched_queries"] = bad
         out[strategy]["speedup_mean"] = base / out[strategy]["mean_ms"]
     return out
+
+
+# ------------------------------------------------------------------ hybrid
+
+
+def bm25_run(index: InvertedIndex, queries: dict[str, str], depth: int = 100) -> dict[str, list[tuple[str, float]]]:
+    searcher = Searcher(index)
+    return {qid: [(h.doc_id, h.score) for h in searcher.search(text.replace('"', " "), k=depth)] for qid, text in queries.items()}
+
+
+def load_run(path: Path) -> dict[str, list[tuple[str, float]]]:
+    raw = json.loads(Path(path).read_text())
+    return {qid: [(d, s) for d, s in results] for qid, results in raw.items()}
+
+
+def run_metrics(run: dict[str, list[tuple[str, float]]], qrels: dict[str, dict[str, int]]) -> dict[str, float]:
+    n, r, m = [], [], []
+    for qid, relevant in qrels.items():
+        ranked = [d for d, _ in run.get(qid, [])]
+        n.append(ndcg_at_k(ranked, relevant))
+        r.append(recall_at_k(ranked, relevant))
+        m.append(mrr_at_k(ranked, relevant))
+    return {"ndcg@10": statistics.mean(n), "recall@100": statistics.mean(r), "mrr@10": statistics.mean(m)}
