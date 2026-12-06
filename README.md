@@ -86,23 +86,28 @@ exact cosine search) and is computed by [`scripts/dense_runs.py`](scripts/dense_
 GitHub Actions, since it needs PyTorch. The fusion code in
 [`lexsearch/fusion.py`](lexsearch/fusion.py) is standard-library only.
 
-SciFact, 300 test queries (from `python -m lexsearch hybrid data/scifact`, saved in
-[`results-hybrid-scifact.json`](results-hybrid-scifact.json)):
+From `python -m lexsearch hybrid`, saved in
+[`results-hybrid-scifact.json`](results-hybrid-scifact.json) and
+[`results-hybrid-fiqa.json`](results-hybrid-fiqa.json) (nDCG@10, with Recall@100 in brackets):
 
-| Method | nDCG@10 | Recall@100 | MRR@10 |
-|---|---:|---:|---:|
-| BM25 (this engine) | 0.692 | 0.931 | 0.653 |
-| Dense (bge-small-en-v1.5) | 0.713 | 0.942 | 0.682 |
-| Hybrid: reciprocal rank fusion (k = 60) | 0.726 | 0.968 | 0.691 |
-| **Hybrid: linear, alpha = 0.60** | **0.736** | **0.972** | **0.700** |
+| Method | SciFact (300 queries) | FiQA (648 queries) |
+|---|---:|---:|
+| BM25 (this engine) | 0.692 (0.931) | 0.253 (0.560) |
+| Dense (bge-small-en-v1.5) | 0.713 (0.942) | 0.404 (0.696) |
+| Hybrid: reciprocal rank fusion (k = 60) | 0.726 (0.968) | 0.366 (0.697) |
+| **Hybrid: linear fusion, tuned alpha** | **0.736** (0.972) | **0.418** (0.701) |
 
 - **Reciprocal rank fusion** uses only ranks, so it needs no tuning and no score
-  normalisation. It already beats both retrievers on every metric.
+  normalisation. On SciFact, where both retrievers are strong, it beats each of them on every
+  metric. On FiQA it scores *below* dense alone: BM25 is much weaker there, and RRF gives both
+  lists an equal vote.
 - **Linear fusion** min-max normalises each list's scores and mixes them as
-  `alpha * dense + (1 - alpha) * bm25`. Alpha was tuned on the 809 *training* queries and then
-  applied unchanged to the test queries, so the test score is not fitted to the test set.
-- Hybrid recall@100 (0.972) is higher than either retriever alone: the two find different
-  relevant documents, which matters most when the results feed a reranker or an LLM.
+  `alpha * dense + (1 - alpha) * bm25`, so it can lean towards the stronger retriever. Alpha was
+  tuned on held-out queries (SciFact's 809 training queries, giving 0.60; FiQA's 500 dev
+  queries, giving 0.75) and then applied unchanged to the test queries. It is the best method
+  on both datasets: +6% over BM25 and +3% over dense on SciFact, +3.5% over dense on FiQA.
+- Hybrid recall@100 is higher than either retriever alone on both datasets: the two find
+  different relevant documents, which matters most when results feed a reranker or an LLM.
 
 ## How it works
 

@@ -1,0 +1,51 @@
+{
+  "dataset": "fiqa",
+  "test_queries": 648,
+  "tune_split": "dev",
+  "tune_queries": 500,
+  "alpha": 0.75,
+  "alpha_tune_ndcg@10": 0.42023552018065685,
+  "results": {
+    "BM25 (this engine)": {
+      "ndcg@10": 0.25295589161908694,
+      "recall@100": 0.5604168079862524,
+      "mrr@10": 0.31087595532039974
+    },
+    "Dense (bge-small-en-v1.5)": {
+      "ndcg@10": 0.4034744284330014,
+      "recall@100": 0.6962876758015647,
+      "mrr@10": 0.48786130707427006
+    },
+    "Hybrid: reciprocal rank fusion": {
+      "ndcg@10": 0.3663243761532466,
+      "recall@100": 0.6973256681590015,
+      "mrr@10": 0.4397499020184205
+    },
+    "Hybrid: linear, alpha=0.75": {
+      "ndcg@10": 0.4176876691295377,
+      "recall@100": 0.7014317087233753,
+      "mrr@10": 0.5002645502645503
+    }
+  },
+  "dense_meta": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "query_prefix": "Represent this sentence for searching relevant passages: ",
+    "dims": 384,
+    "docs": 57638,
+    "corpus_encode_s": 4473.434543368,
+    "machine": "x86_64 / Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+    "python": "3.12.16",
+    "splits": {
+      "test": {
+        "queries": 648,
+        "query_encode_ms_median": 32.76279949977834,
+        "search_ms_median": 3.03110850018129
+      },
+      "dev": {
+        "queries": 500,
+        "query_encode_ms_median": 24.915949999922304,
+        "search_ms_median": 3.4422599997014913
+      }
+    }
+  }
+}
