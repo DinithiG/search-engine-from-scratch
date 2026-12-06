@@ -1,0 +1,51 @@
+name: Dense retrieval runs
+
+# Computes the embedding-based half of the hybrid experiments on GitHub's machines
+# (it needs PyTorch) and commits the run files back to the repo.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/dense_runs.py"
+      - ".github/workflows/dense.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  dense:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU-only PyTorch and sentence-transformers
+        run: |
+          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet "sentence-transformers>=3,<6" numpy
+
+      - name: Download BEIR datasets
+        run: |
+          mkdir -p data && cd data
+          for d in scifact fiqa; do
+            curl -sSL --retry 5 --retry-all-errors -o $d.zip https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$d.zip
+            unzip -q $d.zip
+          done
+
+      - name: Dense runs
+        run: |
+          python scripts/dense_runs.py data/scifact --splits test train --demo-out demo
+          python scripts/dense_runs.py data/fiqa --splits test dev
+
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add runs demo
+          git commit -m "Add dense retrieval runs from GitHub Actions" || echo "nothing to commit"
+          git push
