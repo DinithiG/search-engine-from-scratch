@@ -1,0 +1,22 @@
+{
+  "model": "BAAI/bge-small-en-v1.5",
+  "query_prefix": "Represent this sentence for searching relevant passages: ",
+  "dims": 384,
+  "docs": 5183,
+  "corpus_encode_s": 546.471370304,
+  "machine": "x86_64 / Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "python": "3.12.16",
+  "splits": {
+    "test": {
+      "queries": 300,
+      "query_encode_ms_median": 35.71122249996961,
+      "search_ms_median": 1.5060194999705345
+    },
+    "train": {
+      "queries": 809,
+      "query_encode_ms_median": 35.443761000010454,
+      "search_ms_median": 1.6701259999649665
+    }
+  },
+  "quantization": "int8, per-document scale"
+}
